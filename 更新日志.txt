@@ -1,0 +1,27 @@
+NpsWirelessBattery 更新日志
+==========================
+
+## 1.0.1（2026-12-20）
+- 版本号对齐：包含 1.0.0 之后的全部增补（北通驱动、7 个协议族、详情页间距修订）。
+
+## 1.0.0（2026-12-15）
+- 首版：岛上显示无线设备电量，每台一格（图标 + 百分比），低电量红字、充电标识、休眠沿用上次读数。
+- 三条只读通道：Windows 蓝牙电量属性、HID Battery Strength（0x06:0x20 / 0x85:0x65）、XInput 手柄粗粒度档位。
+- 详情页列全部设备与采集来源；设置中心 7 项：启用 / 最多显示 / 刷新间隔 / 低电量提醒 / 演示模式 / 启动通知 / 诊断日志。
+- 演示模式默认关，只是预览排版，不参与提醒。
+- 纯 P/Invoke，无附属 exe、无服务、无第三方依赖；按 1.6.0 基线编译。
+- 同日 UI 修订：详情页行距 26 → 38 px，名字 / 电量条 / 来源三层基线错开，不再挤在一起。
+
+## 1.0.0 增补（2026-12-17）
+- 新增北通 2.4G 手柄驱动：VID 20BC / FF80:0001（实测 BTP-PG01A / PID 5162），
+  发官方只读状态查询 02 15，解析 byte[2] 百分比与 byte[4] 低 4 位充电标志；实测 31% 正确。
+- 设置中心新增「北通 2.4G 手柄」开关（默认开）。
+- 工具 `nps-plugins/tools/HidCapture`：只读 HID 抓帧诊断，列出接口 / 抓 input report 导出，用于适配新设备。
+
+## 1.0.0 增补二（2026-12-20）：协议库批量收编
+- 新增 7 个协议族，协议事实来自 BatteryHub C++/Rust、VigilWatt、HeadsetControl 等开源项目：
+  CompX report 8（103 PID）、Rongyuan F7（88 接收器，键鼠双槽）、SONiX 20 01（40 键盘）、
+  AULA/BY 0x4A（6 接收器）、Corsair Void（18 PID）、SteelSeries Arctis（5 PID）、Logitech HID++ 2.0
+  （feature discovery，免型号表）。全部只读查询，不写配置。
+- 新增通用 HID 只读引擎 `HidQuery`（output/feature 两种通道）+ 抓帧工具复用。
+- 源码与协议文档留档 `_refs/BatteryHub-src`、`_refs/BatteryHubRust-src`、`_refs/VigilWatt-docs`。

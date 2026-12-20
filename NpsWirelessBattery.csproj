@@ -1,0 +1,78 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <OutputType>Library</OutputType>
+    <AssemblyName>NpsWirelessBattery</AssemblyName>
+    <RootNamespace>Nansai.Nps.WirelessBattery</RootNamespace>
+    <Version>1.0.1</Version>
+    <Company>HansTCO&amp;DS</Company>
+    <Product>无线设备电量</Product>
+    <Description>NotchPeninsula 插件：在岛上显示无线鼠标 / 耳机 / 键盘 / 手柄电量。纯 P/Invoke，无附属 exe、无第三方依赖。</Description>
+    <AssemblyTitle>无线设备电量（NpsWirelessBattery）</AssemblyTitle>
+    <Copyright>Copyright © HansTCO&amp;DS</Copyright>
+    <PlatformTarget>x64</PlatformTarget>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(UseHostSource)' != 'true'">
+    <Reference Include="NotchPeninsula">
+      <HintPath>$(MSBuildThisFileDirectory)..\_refs\NotchPeninsula-1.6.0.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(UseHostSource)' == 'true'">
+    <ProjectReference Include="..\..\NotchPeninsula\NotchPeninsula.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SkiaSharp" Version="2.88.8" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <HostPluginDir Condition="'$(HostPluginDir)' == ''">D:\plugins</HostPluginDir>
+  </PropertyGroup>
+
+  <Target Name="ArchiveBuildHistory" AfterTargets="Build">
+    <PropertyGroup>
+      <_HistDir>$(MSBuildThisFileDirectory)dist\history\</_HistDir>
+      <_HistStamp>$([System.DateTime]::Now.ToString("yyyyMMdd-HHmmss"))</_HistStamp>
+    </PropertyGroup>
+    <MakeDir Directories="$(_HistDir)" />
+    <Copy SourceFiles="$(TargetDir)$(AssemblyName).dll"
+          DestinationFiles="$(_HistDir)$(AssemblyName)_$(Version)_$(_HistStamp).dll"
+          ContinueOnError="true" />
+    <Message Importance="high" Text="已留存构建历史: dist\history\$(AssemblyName)_$(Version)_$(_HistStamp).dll" />
+  </Target>
+
+  <!-- 目录型布局：plugins\<插件名>\<插件名>.dll。根目录若残留同名扁平 dll 会注册成两条插件，故挪进 _recycle。 -->
+  <Target Name="InstallToHostPlugins" AfterTargets="Build"
+          Condition="'$(Deploy)' == '1' and Exists('$(HostPluginDir)')">
+    <PropertyGroup>
+      <_DeployBackupDir>$(MSBuildThisFileDirectory)dist\_deployed_backup\</_DeployBackupDir>
+      <_DeployStamp>$([System.DateTime]::Now.ToString("yyyyMMdd-HHmmss"))</_DeployStamp>
+      <_RecycleDir>$(HostPluginDir)\_recycle\$(_DeployStamp)</_RecycleDir>
+    </PropertyGroup>
+    <MakeDir Directories="$(_DeployBackupDir)" />
+    <MakeDir Directories="$(_RecycleDir)" />
+    <Copy SourceFiles="$(HostPluginDir)\$(AssemblyName)\$(AssemblyName).dll"
+          DestinationFiles="$(_DeployBackupDir)$(AssemblyName)_$(_DeployStamp).dll"
+          Condition="Exists('$(HostPluginDir)\$(AssemblyName)\$(AssemblyName).dll')"
+          ContinueOnError="true" />
+    <MakeDir Directories="$(HostPluginDir)\$(AssemblyName)" />
+    <Copy SourceFiles="$(TargetDir)$(AssemblyName).dll"
+          DestinationFolder="$(HostPluginDir)\$(AssemblyName)"
+          SkipUnchangedFiles="true" />
+    <Exec Command="move /Y &quot;$(HostPluginDir)\$(AssemblyName).dll&quot; &quot;$(_RecycleDir)\&quot;"
+          Condition="Exists('$(HostPluginDir)\$(AssemblyName).dll')" ContinueOnError="true" />
+    <Message Importance="high" Text="已投放插件: $(HostPluginDir)\$(AssemblyName)\$(AssemblyName).dll（目录型，旧版已备份）" />
+  </Target>
+
+  <Target Name="NoticeDeploySkipped" AfterTargets="Build" Condition="'$(Deploy)' != '1'">
+    <Message Importance="high" Text="[未投放] 只编译到 bin\。要覆盖 D:\plugins\ 请显式加 -p:Deploy=1" />
+  </Target>
+
+</Project>
