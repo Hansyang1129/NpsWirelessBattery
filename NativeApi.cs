@@ -29,7 +29,7 @@ internal static class Native
     internal static readonly DevPropKey PropIsConnected = new(new Guid("83DA6326-97A6-4088-9453-A1923F573B29"), 15);
     internal static readonly DevPropKey PropClassOfDevice = new(new Guid("2BD67D8B-8BEB-48D5-87E0-6CDA3428040A"), 10);
     internal static readonly DevPropKey PropFriendlyName = new(new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"), 14);
-    internal static readonly DevPropKey PropContainerId = new(new Guid("8C7ED206-3F8A-4827-B3AB-AE9E1FAEFC6B"), 2);
+    internal static readonly DevPropKey PropContainerId = new(new Guid("8C7ED206-3F8A-4827-B3AB-AE9E1FAEFC6C"), 2);
     internal static readonly DevPropKey PropCategory = new(new Guid("78C34FC8-104A-4ACA-9EA4-524D52996E57"), 90);
 
     [StructLayout(LayoutKind.Sequential)]

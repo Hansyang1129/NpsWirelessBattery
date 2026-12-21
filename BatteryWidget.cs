@@ -64,7 +64,10 @@ internal sealed class BatteryWidget : IWidget
             var d = snap.Devices[i];
             float x = rect.Left + i * CellWidth;
             canvas.DrawRoundRect(new SKRect(x + 1f, cy - 10f, x + CellWidth - 3f, cy + 10f), 4f, 4f, bg);
-            canvas.DrawText(d.IconText, x + 5f, cy + 4f, icon);
+            if (d.Kind == BatteryKind.Speaker)
+                SpeakerIcon.Draw(canvas, x + 2f, cy, 18f, icon.Color);
+            else
+                canvas.DrawText(d.IconText, x + 5f, cy + 4f, icon);
 
             bool low = !d.Charging && !d.Asleep && d.Percent >= 0 && d.Percent <= 20;
             text.Color = low ? new SKColor(235, 83, 76).WithAlpha(alpha) : frame.Theme.TextColor.WithAlpha(alpha);
