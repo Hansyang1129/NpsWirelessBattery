@@ -30,13 +30,13 @@ internal static class AulaSource
         return r;
     }
 
-    internal static List<BatteryDevice> Poll()
+    internal static List<BatteryDevice> Poll(HidWalk interfaces)
     {
         var found = new List<BatteryDevice>();
         var req = Request();
         foreach (var g in Receivers.Select(r => r.Vid).Distinct())
         {
-            HidWalk.ForEach(g, Page, Usage, Len, Len, (pid, product, query) =>
+            interfaces.ForEach(g, Page, Usage, Len, Len, (pid, product, query) =>
             {
                 foreach (var r in Receivers)
                 {

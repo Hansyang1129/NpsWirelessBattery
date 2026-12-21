@@ -36,13 +36,13 @@ internal static class SonixSource
         return r;
     }
 
-    internal static List<BatteryDevice> Poll()
+    internal static List<BatteryDevice> Poll(HidWalk interfaces)
     {
         var found = new List<BatteryDevice>();
         var req = Request();
         foreach (var g in Dongles.Select(d => d.Vid).Distinct())
         {
-            HidWalk.ForEach(g, Page, Usage, Len, Len, (pid, product, query) =>
+            interfaces.ForEach(g, Page, Usage, Len, Len, (pid, product, query) =>
             {
                 if (!Dongles.Any(d => d.Vid == g && d.Pid == pid)) return;
                 var reply = query(req, 800);

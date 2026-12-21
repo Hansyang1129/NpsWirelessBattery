@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Text;
 
 namespace Nansai.Nps.WirelessBattery;
 
@@ -10,58 +9,29 @@ namespace Nansai.Nps.WirelessBattery;
 /// </summary>
 internal static class HidSource
 {
-    internal static List<BatteryDevice> Poll(HashSet<string> bluetoothContainers)
+    internal static List<BatteryDevice> Poll(HidWalk interfaces, HashSet<string> bluetoothContainers)
     {
         var found = new List<BatteryDevice>();
-        Guid hidGuid = Native.GuidHidClass; // P/Invoke 要 ref，static readonly 不能取地址
-        IntPtr di = Native.SetupDiGetClassDevs(ref hidGuid, IntPtr.Zero, IntPtr.Zero,
-            Native.DIGCF_PRESENT | Native.DIGCF_DEVICEINTERFACE);
-        if (di == IntPtr.Zero || di == new IntPtr(-1)) return found;
-
-        try
+        foreach (var device in interfaces.Devices)
         {
-            var ifd = new Native.SpDeviceInterfaceData
+            // 同一台蓝牙设备若 Windows 已给出电量，不再用 HID 字段重复读（那里常是 0）
+            if (device.Container.Length > 0 && bluetoothContainers.Contains(device.Container)) continue;
+            try
             {
-                cbSize = (uint)Marshal.SizeOf<Native.SpDeviceInterfaceData>(),
-            };
-            for (uint i = 0; Native.SetupDiEnumDeviceInterfaces(di, IntPtr.Zero, ref hidGuid, i, ref ifd); i++)
-            {
-                Native.SetupDiGetDeviceInterfaceDetail(di, ref ifd, IntPtr.Zero, 0, out uint need, IntPtr.Zero);
-                if (need < 8 || need > 4096 || (need & 1) != 0) continue;
-
-                IntPtr detail = Marshal.AllocHGlobal((int)need);
-                try
-                {
-                    // x64 上 cbSize 必须是 8（含对齐），不是 6
-                    Marshal.WriteInt32(detail, IntPtr.Size == 8 ? 8 : 6);
-                    if (!Native.SetupDiGetDeviceInterfaceDetail(di, ref ifd, detail, need, out _, IntPtr.Zero)) continue;
-                    string path = DevProp.InterfacePath(detail, need);
-                    if (path.Length == 0) continue;
-
-                    // 同一台蓝牙设备若 Windows 已给出电量，不再用 HID 字段重复读（那里常是 0）
-                    string container = DevProp.ContainerOfInterface(path);
-                    if (container.Length > 0 && bluetoothContainers.Contains(container)) continue;
-
-                    var dev = ReadOne(path, i);
-                    if (dev is not null) found.Add(dev);
-                }
-                catch (Exception ex) when (ex is not OutOfMemoryException) { continue; }
-                finally { Marshal.FreeHGlobal(detail); }
+                var dev = ReadOne(device);
+                if (dev is not null) found.Add(dev);
             }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { continue; }
         }
-        finally { Native.SetupDiDestroyDeviceInfoList(di); }
         return found;
     }
 
-    private static BatteryDevice? ReadOne(string path, uint interfaceIndex)
+    private static BatteryDevice? ReadOne(HidWalk.Device device)
     {
-        IntPtr h = Native.CreateFile(path, 0, 0x01 | 0x02, IntPtr.Zero, 3, 0, IntPtr.Zero);
+        IntPtr h = Native.CreateFile(device.Path, 0, 0x01 | 0x02, IntPtr.Zero, 3, 0, IntPtr.Zero);
         if (h == IntPtr.Zero || h == new IntPtr(-1)) return null;
         try
         {
-            var attr = new Native.HiddAttributes { Size = (uint)Marshal.SizeOf<Native.HiddAttributes>() };
-            if (!Native.HidD_GetAttributes(h, ref attr)) return null;
-
             if (!Native.HidD_GetPreparsedData(h, out IntPtr pp) || pp == IntPtr.Zero) return null;
             try
             {
@@ -69,10 +39,8 @@ internal static class HidSource
                 // 数位板 / UPS / 电源设备一律不碰：有先例是读一次电池报告把数位板 Y 轴翻了
                 if (caps.UsagePage == 0x0D || caps.UsagePage == 0x84 || caps.UsagePage == 0x85) return null;
 
-                string product = "";
-                var sb = new StringBuilder(256);
-                if (Native.HidD_GetProductString(h, sb, (uint)sb.Capacity * 2)) product = sb.ToString().Trim();
-                if (product.Length == 0) product = $"HID {attr.VendorID:X4}:{attr.ProductID:X4}";
+                string product = device.Product(h);
+                if (product.Length == 0) product = $"HID {device.Vid:X4}:{device.Pid:X4}";
 
                 int pct = -1;
                 bool charging = false, full = false;
@@ -104,7 +72,7 @@ internal static class HidSource
                                     out uint raw, pp, report, len) != Native.HidP_StatusSuccess) continue;
 
                             // Apple 设备声明 0..255 但实际直接报百分比（Linux 的 HID_BATTERY_QUIRK_PERCENT）
-                            if (attr.VendorID == 0x05AC && raw <= 100) pct = (int)raw;
+                            if (device.Vid == 0x05AC && raw <= 100) pct = (int)raw;
                             else if (vc.LogicalMax > vc.LogicalMin)
                                 pct = Clamp100((int)(((long)raw - vc.LogicalMin) * 100 / (vc.LogicalMax - vc.LogicalMin)));
                             else if (raw <= 100) pct = (int)raw;
@@ -119,7 +87,7 @@ internal static class HidSource
                 if (pct < 0) return null;
                 return new BatteryDevice
                 {
-                    Key = $"hid:{attr.VendorID:X4}:{attr.ProductID:X4}:{interfaceIndex}",
+                    Key = $"hid:{device.Vid:X4}:{device.Pid:X4}:{device.Index}",
                     Name = product,
                     Via = "HID",
                     Kind = KindOf(caps.UsagePage, caps.Usage, product),
