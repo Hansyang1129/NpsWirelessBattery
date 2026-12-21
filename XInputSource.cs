@@ -11,59 +11,50 @@ internal static class XInputSource
     private const uint LoadLibrarySearchSystem32 = 0x00000800;
     private const int MaxUsers = 4;
 
-    private static bool _tried;
-    private static Native.XInputGetStateFn? _state;
-    private static Native.XInputGetBatteryFn? _battery;
-
-    private static void Ensure()
+    internal static List<BatteryDevice> Poll()
     {
-        if (_tried) return;
-        _tried = true;
+        var found = new List<BatteryDevice>();
         foreach (string dll in new[] { "xinput1_4.dll", "xinput9_1_0.dll" })
         {
             IntPtr mod = Native.LoadLibraryEx(dll, IntPtr.Zero, LoadLibrarySearchSystem32);
             if (mod == IntPtr.Zero) continue;
-            IntPtr s = Native.GetProcAddress(mod, "XInputGetState");
-            IntPtr b = Native.GetProcAddress(mod, "XInputGetBatteryInformation");
-            if (s != IntPtr.Zero && b != IntPtr.Zero)
+            try
             {
-                _state = Marshal.GetDelegateForFunctionPointer<Native.XInputGetStateFn>(s);
-                _battery = Marshal.GetDelegateForFunctionPointer<Native.XInputGetBatteryFn>(b);
-                return;
+                IntPtr s = Native.GetProcAddress(mod, "XInputGetState");
+                IntPtr b = Native.GetProcAddress(mod, "XInputGetBatteryInformation");
+                if (s == IntPtr.Zero || b == IntPtr.Zero) continue;
+                ReadUsers(Marshal.GetDelegateForFunctionPointer<Native.XInputGetStateFn>(s),
+                    Marshal.GetDelegateForFunctionPointer<Native.XInputGetBatteryFn>(b), found);
+                break;
             }
+            finally { NativeLibrary.Free(mod); }
         }
+        return found;
     }
 
-    internal static List<BatteryDevice> Poll()
+    private static void ReadUsers(Native.XInputGetStateFn state, Native.XInputGetBatteryFn battery,
+        List<BatteryDevice> found)
     {
-        var found = new List<BatteryDevice>();
-        Ensure();
-        if (_state is null || _battery is null) return found;
-
         IntPtr stateBuf = Marshal.AllocHGlobal(256); // XINPUT_STATE 只有 20 字节，开大一点防版本差异
         try
         {
             for (uint user = 0; user < MaxUsers; user++)
             {
-                if (_state(user, stateBuf) != 0) continue;
-
-                _battery(user, 0, out var pad);
-                bool padValid = Valid(pad);
-                if (padValid)
+                try
                 {
-                    found.Add(Make(user, "gamepad", pad, "手柄"));
-                }
+                    if (state(user, stateBuf) != 0) continue;
+                    bool padValid = battery(user, 0, out var pad) == 0 && Valid(pad);
+                    if (padValid) found.Add(Make(user, "gamepad", pad, "手柄"));
 
-                _battery(user, 1, out var headset);
-                // 手柄会把手柄自己的电量回显成「耳机」查询，不能算一台设备
-                if (!Valid(headset)) continue;
-                if (padValid && headset.BatteryType == pad.BatteryType && headset.BatteryLevel == pad.BatteryLevel) continue;
-                found.Add(Make(user, "headset", headset, "手柄耳机"));
+                    // 手柄会把手柄自己的电量回显成「耳机」查询，不能算一台设备
+                    if (battery(user, 1, out var headset) != 0 || !Valid(headset)) continue;
+                    if (padValid && headset.BatteryType == pad.BatteryType && headset.BatteryLevel == pad.BatteryLevel) continue;
+                    found.Add(Make(user, "headset", headset, "手柄耳机"));
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException) { continue; }
             }
         }
-        catch { /* XInput 偶发加载失败不该拖垮采样 */ }
         finally { Marshal.FreeHGlobal(stateBuf); }
-        return found;
     }
 
     private static bool Valid(Native.XInputBatteryInformation info)

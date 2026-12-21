@@ -70,11 +70,25 @@ internal static class DevProp
         try
         {
             if (!Native.SetupDiGetDeviceProperty(di, ref dd, ref key, out uint type, buf, 1024, out uint need, 0)
-                || need < 2 || (type & 0x00000FFF) != Native.DEVPROP_TYPE_STRING) return null;
-            return Marshal.PtrToStringUni(buf)?.Trim();
+                || need < 2 || need > 1024 || (need & 1) != 0 || (type & 0x00000FFF) != Native.DEVPROP_TYPE_STRING) return null;
+            string text = Marshal.PtrToStringUni(buf, (int)need / 2);
+            int end = text.IndexOf('\0');
+            return end < 0 ? null : text[..end].Trim();
         }
         catch { return null; }
         finally { Marshal.FreeHGlobal(buf); }
+    }
+
+    // 接口路径从偏移 4 开始。只在 SetupAPI 给出的边界内查找终止符。
+    internal static string InterfacePath(IntPtr detail, uint size)
+    {
+        int chars = ((int)size - 4) / 2;
+        if (chars <= 0) return "";
+        if (Marshal.ReadInt16(detail, (int)size - 2) == 0)
+            return Marshal.PtrToStringUni(detail + 4) ?? "";
+        string path = Marshal.PtrToStringUni(detail + 4, chars);
+        int end = path.IndexOf('\0');
+        return end < 0 ? "" : path[..end];
     }
 
     internal static string InstanceId(IntPtr di, ref Native.SpDevInfoData dd)
@@ -96,16 +110,7 @@ internal static class DevProp
             // 第二次 detail 调用即使返回 false，也会把 dd.DevInst 填好（原项目同样用法）
             Native.SetupDiGetDeviceInterfaceDetailWithDev(di, ref ifd, IntPtr.Zero, 0, out _, ref dd);
             if (dd.DevInst == 0) return "";
-            System.Guid g = System.Guid.Empty;
-            IntPtr buf = Marshal.AllocHGlobal(32);
-            try
-            {
-                Native.DevPropKey key = Native.PropContainerId;
-                if (!Native.SetupDiGetDeviceProperty(di, ref dd, ref key, out uint type, buf, 32, out _, 0)
-                    || (type & 0x00000FFF) != 0x0D) return "";
-                g = Marshal.PtrToStructure<System.Guid>(buf);
-            }
-            finally { Marshal.FreeHGlobal(buf); }
+            var g = Guid(di, ref dd, Native.PropContainerId) ?? System.Guid.Empty;
             return g == System.Guid.Empty ? "" : g.ToString("B").ToUpperInvariant();
         }
         catch { return ""; }

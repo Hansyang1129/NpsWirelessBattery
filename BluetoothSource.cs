@@ -36,6 +36,8 @@ internal static class BluetoothSource
             var dd = new Native.SpDevInfoData { cbSize = (uint)Marshal.SizeOf<Native.SpDevInfoData>() };
             for (uint i = 0; Native.SetupDiEnumDeviceInfo(di, i, ref dd); i++)
             {
+              try
+              {
                 string inst = DevProp.InstanceId(di, ref dd);
                 bool le = inst.StartsWith("BTHLE\\DEV_", StringComparison.OrdinalIgnoreCase);
                 if (!le && !inst.StartsWith("BTHENUM\\DEV_", StringComparison.OrdinalIgnoreCase))
@@ -71,6 +73,8 @@ internal static class BluetoothSource
                     info.Le = le;
                     if (DevProp.Byte(di, ref dd, Native.PropBatteryLevel, out byte pct)) info.Percent = pct;
                 }
+              }
+              catch (Exception ex) when (ex is not OutOfMemoryException) { continue; }
             }
 
             // 只补查已连接且主节点没有电量的音箱。读取本机已有属性，不发现或连接设备。
@@ -82,6 +86,8 @@ internal static class BluetoothSource
             long deadline = Environment.TickCount64 + 250;
             foreach (var service in services)
             {
+              try
+              {
                 if (missing.Count == 0 || Environment.TickCount64 >= deadline) break;
                 dd = service;
                 string? key = DevProp.Guid(di, ref dd, Native.PropContainerId)?.ToString("B");
@@ -92,6 +98,8 @@ internal static class BluetoothSource
                 containers[key].Percent = pct;
                 containers[key].FromService = true;
                 missing.Remove(key);
+              }
+              catch (Exception ex) when (ex is not OutOfMemoryException) { continue; }
             }
         }
         finally { Native.SetupDiDestroyDeviceInfoList(di); }

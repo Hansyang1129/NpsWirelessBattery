@@ -27,7 +27,7 @@ internal static class HidSource
             for (uint i = 0; Native.SetupDiEnumDeviceInterfaces(di, IntPtr.Zero, ref hidGuid, i, ref ifd); i++)
             {
                 Native.SetupDiGetDeviceInterfaceDetail(di, ref ifd, IntPtr.Zero, 0, out uint need, IntPtr.Zero);
-                if (need == 0 || need > 4096) continue;
+                if (need < 8 || need > 4096 || (need & 1) != 0) continue;
 
                 IntPtr detail = Marshal.AllocHGlobal((int)need);
                 try
@@ -35,7 +35,7 @@ internal static class HidSource
                     // x64 上 cbSize 必须是 8（含对齐），不是 6
                     Marshal.WriteInt32(detail, IntPtr.Size == 8 ? 8 : 6);
                     if (!Native.SetupDiGetDeviceInterfaceDetail(di, ref ifd, detail, need, out _, IntPtr.Zero)) continue;
-                    string path = Marshal.PtrToStringUni(detail + 4) ?? "";
+                    string path = DevProp.InterfacePath(detail, need);
                     if (path.Length == 0) continue;
 
                     // 同一台蓝牙设备若 Windows 已给出电量，不再用 HID 字段重复读（那里常是 0）
@@ -45,6 +45,7 @@ internal static class HidSource
                     var dev = ReadOne(path, i);
                     if (dev is not null) found.Add(dev);
                 }
+                catch (Exception ex) when (ex is not OutOfMemoryException) { continue; }
                 finally { Marshal.FreeHGlobal(detail); }
             }
         }
@@ -86,7 +87,7 @@ internal static class HidSource
                     try
                     {
                         ushort got = count;
-                        if (Native.HidP_GetValueCaps(type, buf, ref got, pp) != Native.HidP_StatusSuccess) continue;
+                        if (Native.HidP_GetValueCaps(type, buf, ref got, pp) != Native.HidP_StatusSuccess || got > count) continue;
                         for (ushort n = 0; n < got && pct < 0; n++)
                         {
                             var vc = Marshal.PtrToStructure<Native.HidpValueCaps>(buf + n * size);
@@ -146,7 +147,7 @@ internal static class HidSource
         try
         {
             count = MaxCaps;
-            if (Native.HidP_GetValueCaps(type, arr, ref count, pp) != Native.HidP_StatusSuccess) return;
+            if (Native.HidP_GetValueCaps(type, arr, ref count, pp) != Native.HidP_StatusSuccess || count > MaxCaps) return;
             int size = Marshal.SizeOf<Native.HidpValueCaps>();
             for (ushort i = 0; i < count; i++)
             {

@@ -11,6 +11,11 @@ namespace Nansai.Nps.WirelessBattery;
 public sealed class BatteryPlugin : INotchPlugin, IDisposable
 {
     private readonly BatterySource _source = new();
+    private readonly object _gate = new();
+    private Action? _settingsChanged;
+    private long _session, _timerVersion;
+    private int _scheduledMs;
+    private bool _polling;
     private readonly Dictionary<string, int> _alerted = new(StringComparer.Ordinal);
 
     private IPluginHost? _host;
@@ -44,36 +49,50 @@ public sealed class BatteryPlugin : INotchPlugin, IDisposable
 
     public void Initialize(IPluginHost host)
     {
-        _host = host;
-        LoadSettings();
-
-        _widget = new BatteryWidget(this);
-        host.RegisterWidget(_widget);
-        try { host.RegisterSettingsPage(new BatterySettingsPage(this)); }
-        catch (Exception ex) { Diag("RegisterSettingsPage: " + ex.GetType().Name); }
-        try { host.SettingsChanged += OnSettingsChanged; } catch { }
-
-        ApplyTimer();
-        Tick();
-        if (_startupReminder)
+        lock (_gate)
         {
+            if (_host is not null) return;
+            _source.Stopping = false;
+            _host = host;
             try
             {
-                host.PostReminder(new ReminderData
+                LoadSettings();
+                _widget = new BatteryWidget(this);
+                host.RegisterWidget(_widget);
+                try { host.RegisterSettingsPage(new BatterySettingsPage(this)); }
+                catch (Exception ex) { Diag("RegisterSettingsPage: " + ex.GetType().Name); }
+                long session = ++_session;
+                _settingsChanged = () => OnSettingsChanged(session);
+                try { host.SettingsChanged += _settingsChanged; } catch { }
+
+                ApplyTimer();
+                Tick(_timerVersion);
+                if (_startupReminder && !_source.Stopping)
                 {
-                    Title = "无线设备电量已加载",
-                    Body = Snapshot.Status + " · 右键组件或在「插件设置中心」里设置",
-                });
+                    try
+                    {
+                        host.PostReminder(new ReminderData
+                        {
+                            Title = "无线设备电量已加载",
+                            Body = Snapshot.Status + " · 右键组件或在「插件设置中心」里设置",
+                        });
+                    }
+                    catch { }
+                }
+                Diag("initialized: " + Snapshot.Status);
             }
-            catch { }
+            catch { Dispose(); throw; }
         }
-        Diag("initialized: " + Snapshot.Status);
     }
 
-    private void OnSettingsChanged()
+    private void OnSettingsChanged(long session)
     {
-        try { LoadSettings(); ApplyTimer(); Tick(); }
-        catch (Exception ex) { Diag("SettingsChanged: " + ex.GetType().Name); }
+        lock (_gate)
+        {
+            if (session != _session || _source.Stopping) return;
+            try { LoadSettings(); ApplyTimer(); Tick(_timerVersion); }
+            catch (Exception ex) { Diag("SettingsChanged: " + ex.GetType().Name); }
+        }
     }
 
     private void LoadSettings()
@@ -93,21 +112,40 @@ public sealed class BatteryPlugin : INotchPlugin, IDisposable
     private void ApplyTimer()
     {
         var host = _host;
-        if (host is null) return;
-        _timer?.Dispose();
+        if (host is null || _source.Stopping || (_timer != null && _scheduledMs == IntervalMs)) return;
+        long version = ++_timerVersion;
+        try { _timer?.Dispose(); } catch { }
         _timer = null;
-        try { _timer = host.ScheduleRefresh(TimeSpan.FromMilliseconds(IntervalMs), Tick); }
+        _scheduledMs = IntervalMs;
+        Action refresh = () => Tick(version);
+        try { _timer = host.ScheduleRefresh(TimeSpan.FromMilliseconds(_scheduledMs), refresh); }
         catch
         {
-            try { _timer = host.ScheduleRefresh(TimeSpan.FromSeconds(60), Tick); } catch { }
+            _scheduledMs = 60000;
+            try { _timer = host.ScheduleRefresh(TimeSpan.FromSeconds(60), refresh); } catch { }
         }
     }
 
-    private void Tick()
+    private void Tick(long version)
+    {
+        // 定时器不排队；已被替换的回调即使迟到，也不能操作下一次加载的实例状态。
+        if (!Monitor.TryEnter(_gate)) return;
+        try
+        {
+            if (_polling || _source.Stopping || _host is null || version != _timerVersion) return;
+            _polling = true;
+            try { Refresh(); }
+            finally { _polling = false; }
+        }
+        finally { Monitor.Exit(_gate); }
+    }
+
+    private void Refresh()
     {
         try
         {
             var snap = _source.Poll(_demo, _betop);
+            if (_source.Stopping) return;
             Volatile.Write(ref _snapshot, snap);
             if (_enabled) CheckAlerts(snap);
 
@@ -174,13 +212,24 @@ public sealed class BatteryPlugin : INotchPlugin, IDisposable
 
     public void Dispose()
     {
-        _timer?.Dispose();
-        _timer = null;
-        if (_host is not null)
+        _source.Stopping = true;
+        lock (_gate)
         {
-            try { _host.SettingsChanged -= OnSettingsChanged; } catch { }
+            _source.Stopping = true;
+            ++_timerVersion;
+            var timer = _timer;
+            var host = _host;
+            var changed = _settingsChanged;
+            _timer = null;
+            _host = null;
+            _settingsChanged = null;
+            _widget = null;
+            _layoutKey = "";
+            _alerted.Clear();
+            try { timer?.Dispose(); } catch { }
+            if (host != null && changed != null)
+                try { host.SettingsChanged -= changed; } catch { }
         }
-        _host = null;
     }
 
     private static bool ReadBool(string? s)
