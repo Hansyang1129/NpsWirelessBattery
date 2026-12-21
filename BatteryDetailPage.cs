@@ -16,8 +16,17 @@ internal sealed class BatteryDetailPage : IDetailPage
     private readonly BatteryPlugin _plugin;
     public BatteryDetailPage(BatteryPlugin plugin) => _plugin = plugin;
 
+    public TimeSpan AutoCollapseDelay => TimeSpan.FromSeconds(20);
+
     public float MeasureWidth() => LayoutW;
     public float MeasureHeight() => Pad * 2 + 22f + RowH * MaxRows + 30f;
+
+    private static SKColor BarColor(int percent) => percent switch
+    {
+        >= 50 => new SKColor(0x20, 0xC9, 0xB5),
+        >= 21 => new SKColor(0xEA, 0xB5, 0x4A),
+        _ => new SKColor(0xEB, 0x53, 0x4C),
+    };
 
     private static string Cut(string s, int max)
         => string.IsNullOrEmpty(s) ? "" : s.Length <= max ? s : s[..max] + "…";
@@ -53,7 +62,7 @@ internal sealed class BatteryDetailPage : IDetailPage
         };
         using var icon = BatteryIcons.CreatePaint(textColor);
         using var barBg = new SKPaint { Color = subColor.WithAlpha((byte)(alpha / 5)) };
-        using var barFg = new SKPaint { Color = new SKColor(88, 178, 248).WithAlpha(alpha) };
+        using var barFg = new SKPaint();
 
         canvas.DrawText("无线设备电量 · 只读采集", Pad, Pad + 12f, title);
 
@@ -77,8 +86,11 @@ internal sealed class BatteryDetailPage : IDetailPage
             float barY = y + 19f;
             canvas.DrawRect(new SKRect(Pad + 24f, barY, LayoutW - Pad - 58f, barY + 2f), barBg);
             if (d.Percent > 0)
+            {
+                barFg.Color = BarColor(d.Percent).WithAlpha(alpha);
                 canvas.DrawRect(new SKRect(Pad + 24f, barY,
                     Pad + 24f + (LayoutW - Pad * 2 - 82f) * Math.Clamp(d.Percent, 0, 100) / 100f, barY + 2f), barFg);
+            }
 
             sub.Color = subColor;
             canvas.DrawText(Cut($"{d.Via} · {d.Source} · {d.Key}", 60), Pad + 24f, y + 32f, sub);
