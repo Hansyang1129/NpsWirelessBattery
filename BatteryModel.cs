@@ -22,16 +22,6 @@ internal sealed class BatteryDevice
     public string AmountText => Percent >= 0
         ? Percent + "%"
         : string.IsNullOrEmpty(LevelText) ? "—" : LevelText;
-
-    public string IconText => Kind switch
-    {
-        BatteryKind.Mouse => "鼠",
-        BatteryKind.Headset => "耳",
-        BatteryKind.Keyboard => "键",
-        BatteryKind.Gamepad => "柄",
-        BatteryKind.Phone => "机",
-        _ => "电",
-    };
 }
 
 internal sealed class BatterySnapshot
