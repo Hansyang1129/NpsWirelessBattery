@@ -310,7 +310,6 @@ internal sealed class HidWalk
     }
 
     private void Enumerate()
-
     {
         Guid guid = Native.GuidHidClass;
         IntPtr di = Native.SetupDiGetClassDevs(ref guid, IntPtr.Zero, IntPtr.Zero,
