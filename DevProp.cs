@@ -96,24 +96,4 @@ internal static class DevProp
         var sb = new StringBuilder(512);
         return Native.SetupDiGetDeviceInstanceId(di, ref dd, sb, sb.Capacity, out _) ? sb.ToString() : "";
     }
-
-    /// <summary>HID 接口路径 → 设备容器 GUID（用于跳过与 Windows 蓝牙读数重复的同一台设备）。</summary>
-    internal static string ContainerOfInterface(string path)
-    {
-        IntPtr di = Native.SetupDiCreateDeviceInfoListAny(IntPtr.Zero, IntPtr.Zero);
-        if (di == IntPtr.Zero || di == new IntPtr(-1)) return "";
-        try
-        {
-            var ifd = new Native.SpDeviceInterfaceData { cbSize = (uint)Marshal.SizeOf<Native.SpDeviceInterfaceData>() };
-            var dd = new Native.SpDevInfoData { cbSize = (uint)Marshal.SizeOf<Native.SpDevInfoData>() };
-            if (!Native.SetupDiOpenDeviceInterface(di, path, 0, ref ifd)) return "";
-            // 第二次 detail 调用即使返回 false，也会把 dd.DevInst 填好（原项目同样用法）
-            Native.SetupDiGetDeviceInterfaceDetailWithDev(di, ref ifd, IntPtr.Zero, 0, out _, ref dd);
-            if (dd.DevInst == 0) return "";
-            var g = Guid(di, ref dd, Native.PropContainerId) ?? System.Guid.Empty;
-            return g == System.Guid.Empty ? "" : g.ToString("B").ToUpperInvariant();
-        }
-        catch { return ""; }
-        finally { Native.SetupDiDestroyDeviceInfoList(di); }
-    }
 }

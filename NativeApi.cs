@@ -158,14 +158,6 @@ internal static class Native
     internal static extern bool SetupDiGetDeviceProperty(IntPtr devInfo, ref SpDevInfoData data,
         ref DevPropKey key, out uint propertyType, IntPtr buffer, uint bufferSize, out uint requiredSize, uint flags);
 
-    // 这个函数名本身没有 W 后缀（参数里没有字符串）
-    [DllImport("setupapi.dll", EntryPoint = "SetupDiCreateDeviceInfoList", SetLastError = true)]
-    internal static extern IntPtr SetupDiCreateDeviceInfoListAny(IntPtr classGuid, IntPtr parent);
-
-    [DllImport("setupapi.dll", CharSet = CharSet.Unicode, EntryPoint = "SetupDiOpenDeviceInterfaceW", SetLastError = true)]
-    internal static extern bool SetupDiOpenDeviceInterface(IntPtr devInfo, string path, uint flags,
-        ref SpDeviceInterfaceData data);
-
     [DllImport("setupapi.dll")]
     internal static extern bool SetupDiDestroyDeviceInfoList(IntPtr devInfo);
 

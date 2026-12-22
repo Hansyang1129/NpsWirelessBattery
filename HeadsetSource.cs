@@ -8,22 +8,22 @@ namespace Nansai.Nps.WirelessBattery;
 /// </summary>
 internal static class HeadsetSource
 {
-    internal static List<BatteryDevice> Poll()
+    internal static List<BatteryDevice> Poll(HidWalk interfaces)
     {
         var found = new List<BatteryDevice>();
-        PollCorsair(found);
-        PollSteelSeries(found);
+        PollCorsair(interfaces, found);
+        PollSteelSeries(interfaces, found);
         return found;
     }
 
-    private static void PollCorsair(List<BatteryDevice> found)
+    private static void PollCorsair(HidWalk interfaces, List<BatteryDevice> found)
     {
         ushort[] pids =
         {
             0x1B1C,0x1B27,0x0A14,0x0A16,0x0A17,0x0A1D,0x0A1A,0x1B2A,0x1B23,
             0x1B29,0x0A55,0x0A51,0x0A52,0x0A38,0x0A4F,0x0A2B,0x0A75,0x0A56,
         };
-        HidWalk.ForEach(0x1B1C, 0xFFC5, 0x0001, 5, 2, (pid, product, query) =>
+        interfaces.ForEach(0x1B1C, 0xFFC5, 0x0001, 5, 2, (pid, product, query) =>
         {
             if (!pids.Contains(pid)) return;
             var reply = query(new byte[] { 0xC9, 0x64 }, 1000);
@@ -42,7 +42,7 @@ internal static class HeadsetSource
         });
     }
 
-    private static void PollSteelSeries(List<BatteryDevice> found)
+    private static void PollSteelSeries(HidWalk interfaces, List<BatteryDevice> found)
     {
         // (PID, 名称, 命令, 值偏移, 最低, 最高, 充电位偏移；-1 表示无)
         (ushort Pid, string Name, byte[] Cmd, int Off, int Min, int Max, int Chg)[] models =
@@ -55,7 +55,7 @@ internal static class HeadsetSource
         };
         foreach (var g in models.Select(m => m.Pid).Distinct())
         {
-            HidWalk.ForEach(0x1038, 0x00FF, 0x0001, 3, 2, (pid, product, query) =>
+            interfaces.ForEach(0x1038, 0x00FF, 0x0001, 3, 2, (pid, product, query) =>
             {
                 foreach (var m in models)
                 {

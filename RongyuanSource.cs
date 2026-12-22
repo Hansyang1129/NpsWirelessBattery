@@ -28,13 +28,13 @@ internal static class RongyuanSource
         0x38EE0004,0x391D2A07,
     };
 
-    internal static List<BatteryDevice> Poll()
+    internal static List<BatteryDevice> Poll(HidWalk interfaces)
     {
         var found = new List<BatteryDevice>();
         foreach (uint id in Receivers)
         {
             ushort vid = (ushort)(id >> 16), pid = (ushort)id;
-            HidWalk.ForEach(vid, Page, Usage, 9, 0, (gotPid, product, query) =>
+            interfaces.ForEach(vid, Page, Usage, 9, 0, (gotPid, product, query) =>
             {
                 if (gotPid != pid) return;
                 var req = new byte[9];

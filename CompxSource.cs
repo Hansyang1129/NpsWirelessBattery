@@ -68,13 +68,13 @@ internal static class CompxSource
     private static bool Valid(byte[] r, byte cmd)
         => r.Length >= Len && r[0] == Report && r[1] == cmd && r[Len - 1] == Checksum(r);
 
-    internal static List<BatteryDevice> Poll()
+    internal static List<BatteryDevice> Poll(HidWalk interfaces)
     {
         var found = new List<BatteryDevice>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var g in Products.Select(p => p.Vid).Distinct())
         {
-            HidWalk.ForEach(g, Page, Usage, Len, Len, (pid, path, query) =>
+            interfaces.ForEach(g, Page, Usage, Len, Len, (pid, path, query) =>
             {
                 foreach (var p in Products)
                 {

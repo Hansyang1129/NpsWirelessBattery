@@ -21,12 +21,12 @@ internal static class LogitechSource
         0xC52B,0xC532,0xC526,0xC548,0xC54F,0xC541,0xC53A,0xC52A,0xC52C,0xC525,
     };
 
-    internal static List<BatteryDevice> Poll()
+    internal static List<BatteryDevice> Poll(HidWalk interfaces)
     {
         var found = new List<BatteryDevice>();
         foreach (ushort pid in Receivers)
         {
-            HidWalk.ForEach(Vid, 0xFF00, 0x0001, 20, 20, (gotPid, product, query) =>
+            interfaces.ForEach(Vid, 0xFF00, 0x0001, 20, 20, (gotPid, product, query) =>
             {
                 if (gotPid != pid) return;
                 using var pp = new Hidpp(query);

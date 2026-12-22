@@ -38,7 +38,9 @@ internal sealed class BatterySource
             bt++;
         }
 
-        var hidDevices = Collect(() => HidSource.Poll(containers));
+        // 每轮仅建立一次 HID 接口列表；下轮重新枚举，不保留设备路径或句柄。
+        var interfaces = HidWalk.Scan();
+        var hidDevices = Collect(() => HidSource.Poll(interfaces, containers));
         foreach (var d in hidDevices) { devices.Add(d); hid++; }
 
         var xinput = Collect(XInputSource.Poll);
@@ -46,15 +48,15 @@ internal sealed class BatterySource
 
         // 北通 2.4G：VID 20BC 的 FF80:0001 厂商接口，发只读 02 15 查询
         if (betop)
-            devices.AddRange(Collect(BetopSource.Poll));
+            devices.AddRange(Collect(() => BetopSource.Poll(interfaces)));
 
         // 协议库：来自各开源项目的协议事实整理（数据化，不搬 GPL 代码）
-        devices.AddRange(Collect(CompxSource.Poll));    // CompX report 8（103 PID）
-        devices.AddRange(Collect(RongyuanSource.Poll)); // Rongyuan F7（88 接收器）
-        devices.AddRange(Collect(SonixSource.Poll));    // SONiX 20 01（40 键盘）
-        devices.AddRange(Collect(HeadsetSource.Poll));  // Corsair/SteelSeries 耳机
-        devices.AddRange(Collect(LogitechSource.Poll)); // Logitech HID++ 2.0
-        devices.AddRange(Collect(AulaSource.Poll));      // AULA/MCHOSE BY 键盘
+        devices.AddRange(Collect(() => CompxSource.Poll(interfaces)));    // CompX report 8（103 PID）
+        devices.AddRange(Collect(() => RongyuanSource.Poll(interfaces))); // Rongyuan F7（88 接收器）
+        devices.AddRange(Collect(() => SonixSource.Poll(interfaces)));    // SONiX 20 01（40 键盘）
+        devices.AddRange(Collect(() => HeadsetSource.Poll(interfaces)));  // Corsair/SteelSeries 耳机
+        devices.AddRange(Collect(() => LogitechSource.Poll(interfaces))); // Logitech HID++ 2.0
+        devices.AddRange(Collect(() => AulaSource.Poll(interfaces)));      // AULA/MCHOSE BY 键盘
 
         // 按 key 去重；哪一个通道先报就留哪个（优先级即上面的顺序）
         var seen = new HashSet<string>(StringComparer.Ordinal);

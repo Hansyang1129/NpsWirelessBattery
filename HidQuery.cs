@@ -243,11 +243,62 @@ internal sealed class HidQuery : IDisposable
     public void Dispose() => _handle.Dispose();
 }
 
-/// <summary>遍历 HID 接口，挑 VID/PID/usage page 匹配且可读写的集合，回调里做协议查询。</summary>
-internal static class HidWalk
+/// <summary>本轮共享的 HID 接口快照，只保存托管数据，不持有设备句柄。</summary>
+internal sealed class HidWalk
 {
-    internal static void ForEach(ushort vid, ushort page, ushort usage, int minIn, int minOut,
+    internal sealed class Device(uint index, string path, string container, ushort vid, ushort pid)
+    {
+        internal readonly uint Index = index;
+        internal readonly string Path = path;
+        internal readonly string Container = container;
+        internal readonly ushort Vid = vid, Pid = pid;
+        private string? _product;
+
+        // 标准 HID 优先使用已打开的句柄，厂商协议按需补读未取过的名称。
+        internal string Product(IntPtr handle = default)
+        {
+            if (_product != null) return _product;
+            bool owns = handle == IntPtr.Zero;
+            if (owns) handle = Native.CreateFile(Path, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+            if (handle == IntPtr.Zero || handle == new IntPtr(-1)) return "";
+            try
+            {
+                var sb = new System.Text.StringBuilder(256);
+                return _product = Native.HidD_GetProductString(handle, sb, (uint)sb.Capacity * 2)
+                    ? sb.ToString().Trim() : "";
+            }
+            finally { if (owns) Native.CloseHandle(handle); }
+        }
+    }
+
+    private readonly List<Device> _devices = new();
+    internal IReadOnlyList<Device> Devices => _devices;
+
+    internal static HidWalk Scan()
+    {
+        var snapshot = new HidWalk();
+        try { snapshot.Enumerate(); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { /* 保留已枚举项，其他通道继续 */ }
+        return snapshot;
+    }
+
+    internal void ForEach(ushort vid, ushort page, ushort usage, int minIn, int minOut,
         Action<ushort, string, Func<byte[], int, byte[]?>> action, bool featureOnly = false)
+    {
+        foreach (var device in _devices)
+        {
+            if (device.Vid != vid) continue;
+            try
+            {
+                using var q = HidQuery.Open(device.Path, page, usage, minIn, minOut);
+                if (q is null) continue;
+                action(device.Pid, device.Product(), (req, timeoutMs) => featureOnly ? q.Feature(req) : q.Exchange(req, timeoutMs));
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { continue; }
+        }
+    }
+
+    private void Enumerate()
     {
         Guid guid = Native.GuidHidClass;
         IntPtr di = Native.SetupDiGetClassDevs(ref guid, IntPtr.Zero, IntPtr.Zero,
@@ -264,7 +315,8 @@ internal static class HidWalk
                 try
                 {
                     Marshal.WriteInt32(detail, IntPtr.Size == 8 ? 8 : 6);
-                    if (!Native.SetupDiGetDeviceInterfaceDetail(di, ref ifd, detail, need, out _, IntPtr.Zero)) continue;
+                    var dd = new Native.SpDevInfoData { cbSize = (uint)Marshal.SizeOf<Native.SpDevInfoData>() };
+                    if (!Native.SetupDiGetDeviceInterfaceDetailWithDev(di, ref ifd, detail, need, out _, ref dd)) continue;
                     string path = DevProp.InterfacePath(detail, need);
                     if (path.Length == 0) continue;
                     var attr = new Native.HiddAttributes { Size = (uint)Marshal.SizeOf<Native.HiddAttributes>() };
@@ -273,15 +325,15 @@ internal static class HidWalk
                     string product = "";
                     try
                     {
-                        if (!Native.HidD_GetAttributes(probe, ref attr) || attr.VendorID != vid) continue;
+                        if (!Native.HidD_GetAttributes(probe, ref attr)) continue;
                         var sb = new System.Text.StringBuilder(256);
                         if (Native.HidD_GetProductString(probe, sb, (uint)sb.Capacity * 2)) product = sb.ToString().Trim();
                     }
                     finally { Native.CloseHandle(probe); }
 
-                    using var q = HidQuery.Open(path, page, usage, minIn, minOut);
-                    if (q is null) continue;
-                    action(attr.ProductID, product, (req, timeoutMs) => featureOnly ? q.Feature(req) : q.Exchange(req, timeoutMs));
+                    Guid id = DevProp.Guid(di, ref dd, Native.PropContainerId) ?? Guid.Empty;
+                    string container = id == Guid.Empty ? "" : id.ToString("B");
+                    _devices.Add(new Device(i, path, container, attr.VendorID, attr.ProductID));
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException) { continue; }
                 finally { Marshal.FreeHGlobal(detail); }
