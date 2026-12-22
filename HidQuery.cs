@@ -160,7 +160,7 @@ internal sealed class HidQuery : IDisposable
     }
 
     [DllImport("hid.dll")]
-    private static extern bool HidD_SetFeature(IntPtr h, byte[] report, uint len);
+    internal static extern bool HidD_SetFeature(IntPtr h, byte[] report, uint len);
     [DllImport("hid.dll")]
     private static extern bool HidD_GetFeature(IntPtr h, byte[] report, uint len);
 
@@ -294,6 +294,17 @@ internal sealed class HidWalk
                 if (q is null) continue;
                 action(device.Pid, device.Product(), (req, timeoutMs) => featureOnly ? q.Feature(req) : q.Exchange(req, timeoutMs));
             }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { continue; }
+        }
+    }
+
+    // 只按 VID 枚举，供需要自行打开控制接口的协议使用（Razer 等）。
+    internal void ForEachInterface(ushort vid, Action<ushort, string, string> action)
+    {
+        foreach (var device in _devices)
+        {
+            if (device.Vid != vid) continue;
+            try { action(device.Pid, device.Product(), device.Path); }
             catch (Exception ex) when (ex is not OutOfMemoryException) { continue; }
         }
     }

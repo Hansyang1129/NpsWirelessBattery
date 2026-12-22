@@ -57,6 +57,7 @@ internal sealed class BatterySource
         devices.AddRange(Collect(() => HeadsetSource.Poll(interfaces)));  // Corsair/SteelSeries 耳机
         devices.AddRange(Collect(() => LogitechSource.Poll(interfaces))); // Logitech HID++ 2.0
         devices.AddRange(Collect(() => AulaSource.Poll(interfaces)));      // AULA/MCHOSE BY 键盘
+        devices.AddRange(Collect(() => RazerSource.Poll(interfaces)));     // Razer 2.4 GHz 鼠标
 
         // 按 key 去重；哪一个通道先报就留哪个（优先级即上面的顺序）
         var seen = new HashSet<string>(StringComparer.Ordinal);
