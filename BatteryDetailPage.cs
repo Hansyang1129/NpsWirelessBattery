@@ -65,7 +65,10 @@ internal sealed class BatteryDetailPage : IDetailPage
             float y = Pad + 22f + RowH * i;
             bool low = !d.Charging && !d.Asleep && d.Percent >= 0 && d.Percent <= 20;
             row.Color = low ? new SKColor(235, 83, 76).WithAlpha(alpha) : textColor;
-            canvas.DrawText(d.IconText, Pad + 2f, y + 14f, row);
+            if (d.Kind == BatteryKind.Speaker)
+                SpeakerIcon.Draw(canvas, Pad, y + 9.5f, 18f, textColor);
+            else
+                canvas.DrawText(d.IconText, Pad + 2f, y + 14f, row);
             canvas.DrawText(Cut(d.Name, 22), Pad + 24f, y + 14f, row);
             string amount = d.AmountText + (d.Charging ? " 充" : d.Asleep ? " 睡(上次)" : "");
             canvas.DrawText(amount, LayoutW - Pad - 52f, y + 14f, row);

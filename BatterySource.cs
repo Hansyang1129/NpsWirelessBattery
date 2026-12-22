@@ -58,6 +58,8 @@ internal sealed class BatterySource
                 _last[d.Key] = (d.Percent, now);
                 continue;
             }
+            // 已连接的蓝牙音箱可能不报告电量，不能把缺失值显示为休眠或上次的读数。
+            if (d.Kind == BatteryKind.Speaker) continue;
             // 数值暂时读不到时沿用最近一次，标明「休眠」；超过 10 分钟就放弃旧值
             if (_last.TryGetValue(d.Key, out var old) && now - old.At <= GraceMs)
                 unique[i] = new BatteryDevice

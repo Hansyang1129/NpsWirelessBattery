@@ -1,6 +1,6 @@
 namespace Nansai.Nps.WirelessBattery;
 
-internal enum BatteryKind { Other, Mouse, Headset, Keyboard, Gamepad, Phone }
+internal enum BatteryKind { Other, Mouse, Headset, Keyboard, Gamepad, Phone, Speaker }
 
 /// <summary>一次采样的设备读数。Percent = -1 表示没读到数值（只显示文字档位）。</summary>
 internal sealed class BatteryDevice
