@@ -51,6 +51,7 @@ internal sealed class BatteryDetailPage : IDetailPage
         {
             IsAntialias = true, Typeface = FontConfig.Normal, TextSize = 10.5f, Color = subColor,
         };
+        using var icon = BatteryIcons.CreatePaint(textColor);
         using var barBg = new SKPaint { Color = subColor.WithAlpha((byte)(alpha / 5)) };
         using var barFg = new SKPaint { Color = new SKColor(88, 178, 248).WithAlpha(alpha) };
 
@@ -65,13 +66,13 @@ internal sealed class BatteryDetailPage : IDetailPage
             float y = Pad + 22f + RowH * i;
             bool low = !d.Charging && !d.Asleep && d.Percent >= 0 && d.Percent <= 20;
             row.Color = low ? new SKColor(235, 83, 76).WithAlpha(alpha) : textColor;
-            if (d.Kind == BatteryKind.Speaker)
-                SpeakerIcon.Draw(canvas, Pad, y + 9.5f, 18f, textColor);
-            else
-                canvas.DrawText(d.IconText, Pad + 2f, y + 14f, row);
+            BatteryIcons.Draw(canvas, d.Kind, Pad, y + 9.5f, 18f, icon);
             canvas.DrawText(Cut(d.Name, 22), Pad + 24f, y + 14f, row);
-            string amount = d.AmountText + (d.Charging ? " 充" : d.Asleep ? " 睡(上次)" : "");
-            canvas.DrawText(amount, LayoutW - Pad - 52f, y + 14f, row);
+            string amount = d.AmountText + (d.Asleep && !d.Charging ? " 睡(上次)" : "");
+            float width = row.MeasureText(amount);
+            float left = LayoutW - Pad - Math.Max(52f, width + (d.Charging ? 14f : 0f));
+            canvas.DrawText(amount, left, y + 14f, row);
+            if (d.Charging) BatteryIcons.DrawBolt(canvas, left + width, y + 9.5f, 14f, icon);
 
             float barY = y + 19f;
             canvas.DrawRect(new SKRect(Pad + 24f, barY, LayoutW - Pad - 58f, barY + 2f), barBg);

@@ -149,7 +149,9 @@ public sealed class BatteryPlugin : INotchPlugin, IDisposable
             Volatile.Write(ref _snapshot, snap);
             if (_enabled) CheckAlerts(snap);
 
-            string key = _cellIndex + "#" + string.Join('|', snap.Devices.Take(MaxCells).Select(d => d.Key + d.AmountText));
+            // 同一电量下，充电闪电或缓存标记的变化也会改变组件宽度。
+            string key = _cellIndex + "#" + string.Join('|', snap.Devices.Take(MaxCells)
+                .Select(d => d.Key + d.AmountText + (d.Charging ? "+" : d.Asleep ? "~" : "")));
             if (!string.Equals(key, _layoutKey, StringComparison.Ordinal))
             {
                 _layoutKey = key;
