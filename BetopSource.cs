@@ -1,3 +1,4 @@
+using Microsoft.Win32.SafeHandles;
 using System.Runtime.InteropServices;
 
 namespace Nansai.Nps.WirelessBattery;
@@ -21,31 +22,6 @@ internal static class BetopSource
     private const uint FileShareReadWrite = 0x01 | 0x02;
     private const uint OpenExisting = 3;
     private const uint FileFlagOverlapped = 0x40000000;
-    private const uint WaitObject0 = 0;
-    private const uint ErrorIoPending = 997;
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct Overlapped
-    {
-        public IntPtr Internal, InternalHigh;
-        public uint Offset, OffsetHigh;
-        public IntPtr EventHandle;
-    }
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern IntPtr CreateEvent(IntPtr attrs, bool manual, bool initial, string? name);
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool CloseHandle(IntPtr h);
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern uint WaitForSingleObject(IntPtr h, uint ms);
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool WriteFile(IntPtr h, byte[] buf, uint len, out uint written, ref Overlapped ov);
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool ReadFile(IntPtr h, byte[] buf, uint len, out uint read, ref Overlapped ov);
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool GetOverlappedResult(IntPtr h, ref Overlapped ov, out uint transferred, bool wait);
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool CancelIo(IntPtr h);
 
     internal static List<BatteryDevice> Poll()
     {
@@ -61,20 +37,20 @@ internal static class BetopSource
             for (uint i = 0; Native.SetupDiEnumDeviceInterfaces(di, IntPtr.Zero, ref guid, i, ref ifd); i++)
             {
                 Native.SetupDiGetDeviceInterfaceDetail(di, ref ifd, IntPtr.Zero, 0, out uint need, IntPtr.Zero);
-                if (need == 0 || need > 4096) continue;
+                if (need < 8 || need > 4096 || (need & 1) != 0) continue;
                 IntPtr detail = Marshal.AllocHGlobal((int)need);
                 try
                 {
                     Marshal.WriteInt32(detail, IntPtr.Size == 8 ? 8 : 6);
                     if (!Native.SetupDiGetDeviceInterfaceDetail(di, ref ifd, detail, need, out _, IntPtr.Zero)) continue;
-                    string path = Marshal.PtrToStringUni(detail + 4) ?? "";
+                    string path = DevProp.InterfacePath(detail, need);
                     if (path.Length == 0) continue;
 
-                    IntPtr h = Native.CreateFile(path, GenericRead | GenericWrite, FileShareReadWrite,
-                        IntPtr.Zero, OpenExisting, FileFlagOverlapped, IntPtr.Zero);
-                    if (h == IntPtr.Zero || h == new IntPtr(-1)) continue;
-                    try
+                    using (var file = new SafeFileHandle(Native.CreateFile(path, GenericRead | GenericWrite, FileShareReadWrite,
+                        IntPtr.Zero, OpenExisting, FileFlagOverlapped, IntPtr.Zero), ownsHandle: true))
                     {
+                        if (file.IsInvalid) continue;
+                        IntPtr h = file.DangerousGetHandle();
                         var attr = new Native.HiddAttributes { Size = (uint)Marshal.SizeOf<Native.HiddAttributes>() };
                         if (!Native.HidD_GetAttributes(h, ref attr) || attr.VendorID != Vid) continue;
                         if (!Native.HidD_GetPreparsedData(h, out IntPtr pp) || pp == IntPtr.Zero) continue;
@@ -85,7 +61,8 @@ internal static class BetopSource
                             if (caps.InputReportByteLength < 5 || caps.OutputReportByteLength < 3) continue;
 
                             byte rid = ReadReportId(caps, pp, Native.HidP_Input);
-                            byte[]? reply = Exchange(h, caps, rid, new byte[] { rid, CmdStatus }, 900);
+                            byte[]? reply = HidQuery.ExchangeReports(file, path, caps.InputReportByteLength,
+                                caps.OutputReportByteLength, new byte[] { rid, CmdStatus }, 900);
                             if (reply is null || reply.Length < 5) continue;
                             if (reply[0] != rid || reply[1] != CmdStatus) continue;
 
@@ -112,46 +89,13 @@ internal static class BetopSource
                         }
                         finally { Native.HidD_FreePreparsedData(pp); }
                     }
-                    finally { Native.CloseHandle(h); }
                 }
+                catch (Exception ex) when (ex is not OutOfMemoryException) { continue; }
                 finally { Marshal.FreeHGlobal(detail); }
             }
         }
         finally { Native.SetupDiDestroyDeviceInfoList(di); }
         return result;
-    }
-
-    private static byte[]? Exchange(IntPtr h, Native.HidpCaps caps, byte rid, byte[] cmd, int timeoutMs)
-    {
-        IntPtr evRead = CreateEvent(IntPtr.Zero, true, false, null);
-        if (evRead == IntPtr.Zero) return null;
-        var inBuf = new byte[caps.InputReportByteLength];
-        var ovRead = new Overlapped { EventHandle = evRead };
-        bool started = ReadFile(h, inBuf, (uint)inBuf.Length, out _, ref ovRead);
-        if (!started && Marshal.GetLastWin32Error() != ErrorIoPending) { CloseHandle(evRead); return null; }
-
-        var outBuf = new byte[caps.OutputReportByteLength];
-        Array.Copy(cmd, outBuf, Math.Min(cmd.Length, outBuf.Length));
-        IntPtr evWrite = CreateEvent(IntPtr.Zero, true, false, null);
-        var ovWrite = new Overlapped { EventHandle = evWrite };
-        bool wrote = WriteFile(h, outBuf, (uint)outBuf.Length, out _, ref ovWrite);
-        if (!wrote && Marshal.GetLastWin32Error() == ErrorIoPending)
-            wrote = WaitForSingleObject(evWrite, 500) == WaitObject0;
-        if (!wrote)
-        {
-            CancelIo(h);
-            CloseHandle(evRead);
-            if (evWrite != IntPtr.Zero) CloseHandle(evWrite);
-            return null;
-        }
-
-        bool got = WaitForSingleObject(evRead, (uint)timeoutMs) == WaitObject0;
-        uint read = 0;
-        if (got) GetOverlappedResult(h, ref ovRead, out read, false);
-        CancelIo(h);
-        CloseHandle(evRead);
-        if (evWrite != IntPtr.Zero) CloseHandle(evWrite);
-        return got && read > 0 ? inBuf[..(int)read] : null;
     }
 
     private static byte ReadReportId(Native.HidpCaps caps, IntPtr pp, int type)
@@ -163,7 +107,7 @@ internal static class BetopSource
         try
         {
             ushort got = count;
-            if (Native.HidP_GetValueCaps(type, buf, ref got, pp) != Native.HidP_StatusSuccess) return 0;
+            if (Native.HidP_GetValueCaps(type, buf, ref got, pp) != Native.HidP_StatusSuccess || got > count) return 0;
             for (ushort i = 0; i < got; i++)
             {
                 var vc = Marshal.PtrToStructure<Native.HidpValueCaps>(buf + i * size);
