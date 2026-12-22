@@ -7,7 +7,7 @@
     <OutputType>Library</OutputType>
     <AssemblyName>NpsWirelessBattery</AssemblyName>
     <RootNamespace>Nansai.Nps.WirelessBattery</RootNamespace>
-    <Version>1.0.1</Version>
+    <Version>1.1.4</Version>
     <Company>HansTCO&amp;DS</Company>
     <Product>无线设备电量</Product>
     <Description>NotchPeninsula 插件：在岛上显示无线鼠标 / 耳机 / 键盘 / 手柄电量。纯 P/Invoke，无附属 exe、无第三方依赖。</Description>

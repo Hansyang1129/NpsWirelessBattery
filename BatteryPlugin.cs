@@ -37,7 +37,7 @@ public sealed class BatteryPlugin : INotchPlugin, IDisposable
 
     public string Id => "nansai.nps.wirelessbattery";
     public string DisplayName => "无线设备电量";
-    public string Version => "1.0.1";
+    public string Version => "1.1.4";
     /// <summary>1.6.0 的 INotchPlugin 没有 Author 成员，宿主按名字匹配 public 属性。</summary>
     public string Author => "HansTCO&DS";
 
