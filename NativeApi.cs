@@ -13,6 +13,8 @@ internal static class Native
     internal const uint DIGCF_DEVICEINTERFACE = 0x10;
     internal const uint DIGCF_ALLCLASSES = 0x04;
 
+    internal const uint DN_HAS_PROBLEM = 0x00000400; // cfg.h
+
     // devpropdef.h：原以为 BYTE=1/BOOL=0x0B/STRING=0x10 是错的，实测直接给出正确值
     internal const uint DEVPROP_TYPE_BYTE = 0x03;
     internal const uint DEVPROP_TYPE_BOOLEAN = 0x11;
@@ -29,6 +31,7 @@ internal static class Native
     internal static readonly DevPropKey PropIsConnected = new(new Guid("83DA6326-97A6-4088-9453-A1923F573B29"), 15);
     internal static readonly DevPropKey PropClassOfDevice = new(new Guid("2BD67D8B-8BEB-48D5-87E0-6CDA3428040A"), 10);
     internal static readonly DevPropKey PropFriendlyName = new(new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"), 14);
+    internal static readonly DevPropKey PropCompatibleIds = new(PropFriendlyName.FmtId, 4);
     internal static readonly DevPropKey PropContainerId = new(new Guid("8C7ED206-3F8A-4827-B3AB-AE9E1FAEFC6C"), 2);
     internal static readonly DevPropKey PropCategory = new(new Guid("78C34FC8-104A-4ACA-9EA4-524D52996E57"), 90);
 

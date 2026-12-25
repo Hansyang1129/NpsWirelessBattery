@@ -9,24 +9,39 @@ namespace Nansai.Nps.WirelessBattery;
 /// </summary>
 internal static class HidSource
 {
-    internal static List<BatteryDevice> Poll(HidWalk interfaces, HashSet<string> bluetoothContainers)
+    internal static List<BatteryDevice> Poll(HidWalk interfaces, List<BatteryDevice> bluetooth)
     {
         var found = new List<BatteryDevice>();
+        var containers = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < bluetooth.Count; i++) containers[bluetooth[i].Key[3..]] = i;
         foreach (var device in interfaces.Devices)
         {
             // 同一台蓝牙设备若 Windows 已给出电量，不再用 HID 字段重复读（那里常是 0）
-            if (device.Container.Length > 0 && bluetoothContainers.Contains(device.Container)) continue;
+            bool matched = containers.TryGetValue(device.Container, out int index);
+            if (matched && bluetooth[index].Percent >= 0) continue;
             try
             {
-                var dev = ReadOne(device);
-                if (dev is not null) found.Add(dev);
+                var dev = ReadOne(device, matched);
+                if (dev is null) continue;
+                if (!matched) found.Add(dev);
+                else if (dev.Percent is >= 0 and <= 100)
+                {
+                    // 用同容器的有效 HID 读数补全蓝牙记录，保留设备身份和排序。
+                    var bt = bluetooth[index];
+                    bluetooth[index] = new BatteryDevice
+                    {
+                        Key = bt.Key, Name = bt.Name, Via = bt.Via, Kind = bt.Kind,
+                        Percent = dev.Percent, Charging = dev.Charging, Full = dev.Full,
+                        Connected = bt.Connected, Source = dev.Source,
+                    };
+                }
             }
             catch (Exception ex) when (ex is not OutOfMemoryException) { continue; }
         }
         return found;
     }
 
-    private static BatteryDevice? ReadOne(HidWalk.Device device)
+    private static BatteryDevice? ReadOne(HidWalk.Device device, bool bluetooth)
     {
         IntPtr h = Native.CreateFile(device.Path, 0, 0x01 | 0x02, IntPtr.Zero, 3, 0, IntPtr.Zero);
         if (h == IntPtr.Zero || h == new IntPtr(-1)) return null;
@@ -74,7 +89,11 @@ internal static class HidSource
                             // Apple 设备声明 0..255 但实际直接报百分比（Linux 的 HID_BATTERY_QUIRK_PERCENT）
                             if (device.Vid == 0x05AC && raw <= 100) pct = (int)raw;
                             else if (vc.LogicalMax > vc.LogicalMin)
+                            {
+                                // 蓝牙缺失时只接受报告范围内的值，不能把无效值钳制为满电或没电。
+                                if (bluetooth && (raw < vc.LogicalMin || raw > vc.LogicalMax)) continue;
                                 pct = Clamp100((int)(((long)raw - vc.LogicalMin) * 100 / (vc.LogicalMax - vc.LogicalMin)));
+                            }
                             else if (raw <= 100) pct = (int)raw;
 
                             if (pct >= 0) ReadCharge(type, pp, report, len, ref charging, ref full);

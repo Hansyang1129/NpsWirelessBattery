@@ -30,17 +30,10 @@ internal sealed class BatterySource
         int bt = 0, hid = 0, xin = 0;
 
         var bluetooth = Collect(BluetoothSource.Poll);
-        var containers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var d in bluetooth)
-        {
-            containers.Add(d.Key[3..]);
-            devices.Add(d);
-            bt++;
-        }
-
         // 每轮仅建立一次 HID 接口列表；下轮重新枚举，不保留设备路径或句柄。
         var interfaces = HidWalk.Scan();
-        var hidDevices = Collect(() => HidSource.Poll(interfaces, containers));
+        var hidDevices = Collect(() => HidSource.Poll(interfaces, bluetooth));
+        foreach (var d in bluetooth) { devices.Add(d); bt++; }
         foreach (var d in hidDevices) { devices.Add(d); hid++; }
 
         var xinput = Collect(XInputSource.Poll);
@@ -74,8 +67,8 @@ internal sealed class BatterySource
                 _last[d.Key] = (d.Percent, now);
                 continue;
             }
-            // 已连接的蓝牙音箱可能不报告电量，不能把缺失值显示为休眠或上次的读数。
-            if (d.Kind == BatteryKind.Speaker) continue;
+            // 已连接的蓝牙设备可能不报告电量，不能把缺失值显示为休眠或上次的读数。
+            if (d.Key.StartsWith("bt:", StringComparison.Ordinal)) continue;
             // 数值暂时读不到时沿用最近一次，标明「休眠」；超过 10 分钟就放弃旧值
             if (_last.TryGetValue(d.Key, out var old) && now - old.At <= GraceMs)
                 unique[i] = new BatteryDevice
