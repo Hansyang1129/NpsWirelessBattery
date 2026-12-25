@@ -13,7 +13,7 @@ internal static class DevProp
         try
         {
             if (!Native.SetupDiGetDeviceProperty(di, ref dd, ref key, out uint type, buf, 8, out uint need, 0)
-                || need < 1 || (type & 0x00000FFF) != Native.DEVPROP_TYPE_BYTE) return false;
+                || need != 1 || type != Native.DEVPROP_TYPE_BYTE) return false;
             value = Marshal.ReadByte(buf);
             return value <= 100;
         }
@@ -28,7 +28,7 @@ internal static class DevProp
         try
         {
             if (!Native.SetupDiGetDeviceProperty(di, ref dd, ref key, out uint type, buf, 8, out uint need, 0)
-                || need < 1 || (type & 0x00000FFF) != Native.DEVPROP_TYPE_BOOLEAN) return false;
+                || need != 1 || type != Native.DEVPROP_TYPE_BOOLEAN) return false;
             // DEVPROP_TYPE_BOOLEAN 是 8 位，不是 4 字节
             value = Marshal.ReadByte(buf) != 0;
             return true;
@@ -63,8 +63,8 @@ internal static class DevProp
         finally { Marshal.FreeHGlobal(buf); }
     }
 
-    /// <summary>字符串或字符串列表（category 是列表）——只取第一项即可。</summary>
-    internal static string? String(IntPtr di, ref Native.SpDevInfoData dd, Native.DevPropKey key)
+    /// <summary>默认取第一项；设备分类和兼容 ID 需要检查字符串列表的所有项。</summary>
+    internal static string? String(IntPtr di, ref Native.SpDevInfoData dd, Native.DevPropKey key, bool list = false)
     {
         IntPtr buf = Marshal.AllocHGlobal(1024);
         try
@@ -72,6 +72,7 @@ internal static class DevProp
             if (!Native.SetupDiGetDeviceProperty(di, ref dd, ref key, out uint type, buf, 1024, out uint need, 0)
                 || need < 2 || need > 1024 || (need & 1) != 0 || (type & 0x00000FFF) != Native.DEVPROP_TYPE_STRING) return null;
             string text = Marshal.PtrToStringUni(buf, (int)need / 2);
+            if (list && text.EndsWith('\0')) return text.TrimEnd('\0');
             int end = text.IndexOf('\0');
             return end < 0 ? null : text[..end].Trim();
         }
@@ -91,9 +92,9 @@ internal static class DevProp
         return end < 0 ? "" : path[..end];
     }
 
-    internal static string InstanceId(IntPtr di, ref Native.SpDevInfoData dd)
+    internal static string InstanceId(IntPtr di, ref Native.SpDevInfoData dd, StringBuilder sb)
     {
-        var sb = new StringBuilder(512);
+        sb.Clear();
         return Native.SetupDiGetDeviceInstanceId(di, ref dd, sb, sb.Capacity, out _) ? sb.ToString() : "";
     }
 }
